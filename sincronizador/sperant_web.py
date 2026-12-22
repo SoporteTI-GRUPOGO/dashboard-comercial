@@ -20,7 +20,7 @@ Modo nube (GitHub Actions):
   Toma la configuración de variables de entorno (los "secretos" del repositorio):
     SPERANT_USUARIO, SPERANT_CONTRASENA   usuario de Sperant dedicado al reporte
     DASHBOARD_CLAVE                       clave con la que el equipo abre el dashboard
-    SPERANT_URL, SPERANT_MESES (opcionales)
+    SPERANT_URL, SPERANT_DESDE (dd/mm/aaaa, por defecto 01/11/2025) (opcionales)
   Entra a Sperant cada vez, publica SIN nombres ni celulares y CIFRADO (AES-256-GCM, clave derivada
   con PBKDF2-SHA256). No escribe en el registro nada de los leads, solo totales.
 
@@ -54,7 +54,7 @@ def opciones(cfg):
     s = cfg['sperant_web'] if cfg.has_section('sperant_web') else {}
     return dict(url=s.get('url', 'https://gohouse.sperant.com').rstrip('/'),
                 usuario=s.get('usuario', '').strip(), clave=s.get('contrasena', '').strip(),
-                meses=int(s.get('meses_atras', 12)), navegador=s.get('navegador', 'msedge').strip() or 'msedge',
+                desde=s.get('desde', '01/11/2025').strip(), meses=int(s.get('meses_atras', 0) or 0), navegador=s.get('navegador', 'msedge').strip() or 'msedge',
                 espera=int(s.get('minutos_espera_export', 15)))
 
 
@@ -62,7 +62,7 @@ def opciones_nube():
     e = os.environ.get
     op = dict(url=(e('SPERANT_URL') or 'https://gohouse.sperant.com').rstrip('/'),
               usuario=(e('SPERANT_USUARIO') or '').strip(), clave=e('SPERANT_CONTRASENA') or '',
-              meses=int(e('SPERANT_MESES') or 12), navegador=(e('SPERANT_NAVEGADOR') or '').strip(),
+              desde=(e('SPERANT_DESDE') or '01/11/2025').strip(), meses=int(e('SPERANT_MESES') or 0), navegador=(e('SPERANT_NAVEGADOR') or '').strip(),
               espera=int(e('SPERANT_ESPERA_MIN') or 15), clave_dashboard=e('DASHBOARD_CLAVE') or '')
     if len(op['clave_dashboard']) < 12:
         raise SystemExit('Falta el secreto DASHBOARD_CLAVE (mínimo 12 caracteres)')
@@ -71,12 +71,16 @@ def opciones_nube():
     return op
 
 
-def rango(meses):
-    """Desde el día 1 del mes de hace N meses hasta hoy, en el formato del calendario de Sperant."""
+def rango(desde, meses=0):
+    """Rango de F. Creación en el formato del calendario de Sperant (dd/mm/aaaa), siempre hasta hoy.
+    Con una fecha fija en "desde" empieza ahí; si se deja vacía, empieza el día 1 de hace N meses."""
     hoy = dt.date.today()
-    m = hoy.year * 12 + hoy.month - 1 - meses
-    desde = dt.date(m // 12, m % 12 + 1, 1)
-    return desde.strftime('%d/%m/%Y'), hoy.strftime('%d/%m/%Y')
+    if desde:
+        inicio = dt.datetime.strptime(desde, '%d/%m/%Y').date()
+    else:
+        m = hoy.year * 12 + hoy.month - 1 - (meses or 12)
+        inicio = dt.date(m // 12, m % 12 + 1, 1)
+    return inicio.strftime('%d/%m/%Y'), hoy.strftime('%d/%m/%Y')
 
 
 # ---------------------------------------------------------------- navegador
@@ -358,7 +362,7 @@ def main():
         return 0
     LOCK.write_text(str(os.getpid()))
     from playwright.sync_api import sync_playwright
-    desde, hasta = rango(op['meses'])
+    desde, hasta = rango(op['desde'], op['meses'])
     try:
         with sync_playwright() as pw:
             ctx = abrir(pw, op, visible=args.ver)
