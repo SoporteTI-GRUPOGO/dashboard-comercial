@@ -46,11 +46,19 @@ header .btn:hover{background:rgba(255,255,255,.12);color:#fff;border-color:#fff}
 header .btn.primary{background:#fff;color:var(--rojo);border-color:#fff}
 header .btn.primary:hover{background:var(--rojo-suave);color:var(--rojo)}
 .btn.small{padding:3px 10px;font-size:12px}
+#presets .btn.on{background:var(--rojo);border-color:var(--rojo);color:#fff}
 
 .drop{border:2px dashed var(--gris-claro);border-radius:16px;padding:60px 20px;text-align:center;background:var(--panel);margin-top:30px}
 .drop.over{border-color:var(--rojo);background:var(--rojo-suave)}
 .drop svg{height:70px;margin-bottom:10px}
 .drop p{color:var(--muted)}
+.clave{max-width:380px;margin:26px auto 0;padding:20px 22px;border-radius:14px;background:var(--rojo-suave);text-align:left}
+.clave h3{margin:0 0 4px;color:var(--rojo);font-size:16px}
+.clave p{margin:0 0 12px;font-size:13px}
+.clave input[type=password]{width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--gris-claro);border-radius:8px;font:inherit;margin-bottom:10px}
+.clave .fila{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}
+.clave .btn.primary{background:var(--rojo);border-color:var(--rojo);color:#fff}
+.clave .err{color:var(--rojo);font-size:13px;font-weight:700;margin-top:8px;min-height:1em}
 
 .panel{background:var(--panel);border-radius:14px;padding:18px 20px;margin-bottom:18px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
 .eyebrow{font-size:12px;font-weight:800;color:var(--rojo);letter-spacing:.08em;text-transform:uppercase;margin-bottom:2px}
@@ -183,6 +191,15 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:700
     <svg viewBox="0 0 336 157" aria-hidden="true"><use href="#logo"/></svg>
     <h2>Arrastra aquí el Excel de leads exportado de Sperant</h2>
     <p>o usa el botón <b>Importar Excel</b>. El archivo se procesa solo en tu navegador, no se sube a ningún lado.</p>
+    <form class="clave hidden" id="claveBox" autocomplete="on">
+      <h3>Datos de Sperant actualizados</h3>
+      <p>Están protegidos. Ingresa la clave del equipo para verlos sin importar ningún Excel.</p>
+      <input type="text" name="username" value="dashboard-gohouse" autocomplete="username" hidden>
+      <input type="password" id="claveInput" autocomplete="current-password" placeholder="Clave del dashboard" required>
+      <div class="fila"><label><input type="checkbox" id="claveRecordar" checked> Recordar en este equipo</label>
+        <button class="btn primary" id="claveBtn">Ver datos</button></div>
+      <div class="err" id="claveError"></div>
+    </form>
   </div>
 
   <div id="dash" class="hidden">
@@ -192,9 +209,13 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:700
         <button class="btn small" id="resetBtn">Limpiar filtros</button>
       </div>
       <div class="filters" id="filtersPanel">
-        <div id="chipFilters" class="filters"></div>
         <div class="frow"><span class="flabel">Fecha de asignación</span>
-          <input type="date" id="dFrom"> a <input type="date" id="dTo"></div>
+          <span class="frow" id="presets">
+            <button class="btn small" data-p="hoy">Hoy</button><button class="btn small" data-p="7d">Últimos 7 días</button><button class="btn small" data-p="mes">Este mes</button><button class="btn small" data-p="mesAnt">Mes anterior</button><button class="btn small" data-p="3m">Últimos 3 meses</button><button class="btn small" data-p="anio">Este año</button><button class="btn small" data-p="todo">Todo</button>
+          </span>
+          <input type="date" id="dFrom"> a <input type="date" id="dTo">
+          <span class="note" id="presetNote"></span></div>
+        <div id="chipFilters" class="filters"></div>
         <div class="frow"><span class="flabel">Ver solo un usuario</span>
           <select id="userSel"><option value="">Todos los usuarios</option></select>
           <span class="note">También puedes hacer clic en una fila de las tablas o en una barra. Para elegir qué asesores entran al reporte usa las casillas de "Usuario asignado".</span></div>
@@ -405,19 +426,100 @@ function readFile(file){
       if (hi >= 0) { aoa = a.slice(hi); break; }
     }
     if (!aoa) aoa = XLSX.utils.sheet_to_json(ws, {header:1, defval:null, raw:true});
-    headers = (aoa[0]||[]).map(h => String(h ?? ''));
-    raw = aoa.slice(1).filter(r => r.some(c => c !== null && c !== ''));
-    autoMap();
-    const missing = Object.entries(FIELDS).filter(([k,f]) => !f.opt && map[k] < 0).map(([,f]) => f.label);
-    document.getElementById('fileName').textContent = `${file.name} · ${fmt(raw.length)} registros` + (missing.length ? ` · Faltan columnas: ${missing.join(', ')}` : '');
-    document.getElementById('footDate').textContent = `Generado el ${new Date().toLocaleDateString('es-PE')} · ${file.name}`;
-    drop.classList.add('hidden'); document.getElementById('dash').classList.remove('hidden'); document.getElementById('nav').classList.remove('hidden');
-    document.getElementById('exportBtn').disabled = document.getElementById('printBtn').disabled = false;
-    buildMapping(); prepare();
-    if (missing.length) document.querySelector('details').open = true;
+    live.manual = true;  // un Excel importado a mano reemplaza a los datos automáticos hasta recargar la página
+    loadTable(aoa, file.name, `${file.name} · ${fmt(Math.max(0, aoa.length - 1))} registros`);
   };
   r.readAsArrayBuffer(file);
 }
+
+// Carga una tabla (encabezado + filas). keep=true conserva filtros y fechas (actualización automática)
+function loadTable(aoa, source, label, keep){
+  headers = (aoa[0]||[]).map(h => String(h ?? ''));
+  raw = aoa.slice(1).filter(r => r.some(c => c !== null && c !== ''));
+  if (!keep) autoMap();
+  const missing = Object.entries(FIELDS).filter(([k,f]) => !f.opt && map[k] < 0).map(([,f]) => f.label);
+  document.getElementById('fileName').innerHTML = esc(label) + (missing.length ? ` · Faltan columnas: ${esc(missing.join(', '))}` : '');
+  document.getElementById('footDate').textContent = `Generado el ${new Date().toLocaleDateString('es-PE')} · ${source}`;
+  drop.classList.add('hidden'); document.getElementById('dash').classList.remove('hidden'); document.getElementById('nav').classList.remove('hidden');
+  document.getElementById('exportBtn').disabled = document.getElementById('printBtn').disabled = false;
+  if (!keep) buildMapping();
+  prepare(keep);
+  if (missing.length && !keep) document.querySelector('details').open = true;
+}
+
+// ---------- Datos automáticos (sincronizador Sperant) ----------
+// Servidor de la oficina: lee datos/leads.json. GitHub Pages: lee datos/leads.enc.json (cifrado, sin nombres
+// ni celulares) y lo abre con la clave del equipo. En ambos casos se refresca solo cada 5 minutos.
+const live = { stamp: null, manual: false, timer: null, enc: null };
+const CLAVE_KEY = 'gohouse_dashboard_clave';
+const fmtStamp = s => s ? new Date(s).toLocaleString('es-PE', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '—';
+const b64bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function getJSON(url){
+  try { const r = await fetch(url, {cache:'no-store'}); return r.ok ? await r.json() : null; } catch(e) { return null; }
+}
+// gzip + AES-256-GCM con llave PBKDF2-SHA256 (lo genera sperant_web.py --nube)
+async function descifrar(e, clave){
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveKey']);
+  const llave = await crypto.subtle.deriveKey({name:'PBKDF2', salt:b64bytes(e.sal), iterations:e.iter, hash:'SHA-256'},
+    base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+  const plano = await crypto.subtle.decrypt({name:'AES-GCM', iv:b64bytes(e.iv)}, llave, b64bytes(e.datos));
+  const txt = await new Response(new Blob([plano]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return JSON.parse(txt);
+}
+const claveGuardada = () => sessionStorage.getItem(CLAVE_KEY) || localStorage.getItem(CLAVE_KEY);
+function olvidarClave(){ sessionStorage.removeItem(CLAVE_KEY); localStorage.removeItem(CLAVE_KEY); }
+function pedirClave(msg){
+  const box = document.getElementById('claveBox');
+  if (!document.getElementById('dash').classList.contains('hidden')) return;  // ya hay datos en pantalla
+  box.classList.remove('hidden');
+  document.getElementById('claveError').textContent = msg || '';
+  document.getElementById('claveInput').focus();
+}
+document.getElementById('claveBox').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const inp = document.getElementById('claveInput'), err = document.getElementById('claveError'), btn = document.getElementById('claveBtn');
+  if (!live.enc) return;
+  btn.disabled = true; err.textContent = 'Abriendo…';
+  try {
+    await descifrar(live.enc, inp.value);
+    (document.getElementById('claveRecordar').checked ? localStorage : sessionStorage).setItem(CLAVE_KEY, inp.value);
+    inp.value = ''; err.textContent = '';
+    document.getElementById('claveBox').classList.add('hidden');
+    live.stamp = null; await loadLive();
+  } catch(e) { err.textContent = 'Clave incorrecta.'; }
+  btn.disabled = false;
+});
+async function loadLive(){
+  if (live.manual || !/^https?:$/.test(location.protocol)) return;
+  try {
+    let d = await getJSON('datos/leads.json'), cifrado = false;
+    if (!d) {
+      const e = await getJSON('datos/leads.enc.json');
+      if (!e || !e.datos || e.generado === live.stamp) return;
+      live.enc = e;
+      if (!window.crypto || !crypto.subtle || !window.DecompressionStream) return pedirClave('Este navegador no puede abrir los datos protegidos. Usa Chrome o Edge actualizados.');
+      const clave = claveGuardada();
+      if (!clave) return pedirClave();
+      try { d = await descifrar(e, clave); }
+      catch(err) { olvidarClave(); return pedirClave('La clave cambió. Ingresa la nueva clave del equipo.'); }
+      cifrado = true;
+    }
+    if (!d.headers || !Array.isArray(d.rows) || d.generado === live.stamp) return;
+    const keep = live.stamp !== null;
+    live.stamp = d.generado;
+    const ageH = d.ultima_sync ? (Date.now() - new Date(d.ultima_sync)) / 36e5 : Infinity;
+    const label = `Sperant en línea · ${fmt(d.rows.length)} leads · actualizado ${fmtStamp(d.ultima_sync)}`;
+    loadTable([d.headers, ...d.rows], `Sperant · ${fmtStamp(d.ultima_sync)}`, label, keep);
+    const fn = document.getElementById('fileName');
+    if (ageH > 2) fn.innerHTML += ` · <b style="color:#fff;text-decoration:underline">Sin actualizar hace ${Math.floor(ageH)} h: revisa el robot de actualización</b>`;
+    if (cifrado) fn.innerHTML += ' · <a href="#" id="olvidarClave" style="color:#fff">olvidar clave</a>';
+    const ol = document.getElementById('olvidarClave');
+    if (ol) ol.onclick = ev => { ev.preventDefault(); olvidarClave(); location.reload(); };
+    if (d.avisos && d.avisos.length) fn.title = d.avisos.join('\n');
+  } catch(e) { console.warn('No se pudieron leer los datos automáticos', e); }
+}
+loadLive();
+live.timer = setInterval(loadLive, 5 * 60 * 1000);
 
 // Algunas exportaciones traen filas de título antes del encabezado
 function findHeaderRow(aoa){
@@ -455,7 +557,7 @@ function toDate(v){
 }
 const ymd = d => d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` : '';
 
-function prepare(){
+function prepare(keep){
   const g = (r,k) => map[k] >= 0 ? r[map[k]] : null;
   const txt = v => { const s = String(v ?? '').trim(); return s === '-' ? '' : s; };
   rows = raw.map(r => {
@@ -472,11 +574,12 @@ function prepare(){
   });
   const dates = rows.map(r => r.fasig).filter(Boolean).sort((a,b)=>a-b);
   const dF = document.getElementById('dFrom'), dT = document.getElementById('dTo');
-  dF.value = state.from = ''; dT.value = state.to = '';
   if (dates.length) { dF.min = dT.min = ymd(dates[0]); dF.max = dT.max = ymd(dates[dates.length-1]); }
-  state.user = '';
-  state.off.usuario.clear();
-  render();
+  if (!keep) { state.user = ''; state.off.usuario.clear(); }
+  // Al abrir: mes actual. En una actualización automática se recalcula el atajo activo (por si cambió el mes).
+  if (!keep) applyPreset('mes', true);
+  else if (state.preset) applyPreset(state.preset);
+  else render();
 }
 
 // ---------- Filtros ----------
@@ -510,12 +613,38 @@ function buildChipFilters(){
   el.querySelectorAll('[data-none]').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.none; rows.forEach(r => state.off[k].add(r[k])); saveHidden(); render(); }));
 }
-document.getElementById('dFrom').addEventListener('change', e => { state.from = e.target.value; render(); });
-document.getElementById('dTo').addEventListener('change', e => { state.to = e.target.value; render(); });
+// ---------- Rango de fechas: atajos ----------
+function presetRange(p){
+  const t = new Date(), y = t.getFullYear(), m = t.getMonth(), d = (yy, mm, dd) => ymd(new Date(yy, mm, dd)), hoy = ymd(t);
+  return { hoy: [hoy, hoy], '7d': [d(y, m, t.getDate() - 6), hoy], mes: [d(y, m, 1), hoy],
+           mesAnt: [d(y, m - 1, 1), d(y, m, 0)], '3m': [d(y, m - 2, 1), hoy], anio: [d(y, 0, 1), hoy], todo: ['', ''] }[p];
+}
+function setRange(from, to, preset, note){
+  state.from = from; state.to = to; state.preset = preset || '';
+  document.getElementById('dFrom').value = from; document.getElementById('dTo').value = to;
+  document.querySelectorAll('#presets .btn').forEach(b => b.classList.toggle('on', b.dataset.p === state.preset));
+  document.getElementById('presetNote').textContent = note || '';
+  render();
+}
+// initial=true: si el mes actual no tiene leads (p. ej. un Excel antiguo), abre en el mes del último lead asignado
+function applyPreset(p, initial){
+  const [from, to] = presetRange(p);
+  if (initial && from && !rows.some(r => r.fasig && ymd(r.fasig) >= from && ymd(r.fasig) <= to)) {
+    const last = rows.reduce((a, r) => r.fasig && r.fasig > a ? r.fasig : a, null);
+    if (last) {
+      const f = ymd(new Date(last.getFullYear(), last.getMonth(), 1)), t = ymd(new Date(last.getFullYear(), last.getMonth() + 1, 0));
+      return setRange(f, t, '', `Este mes aún no tiene leads: se muestra ${last.toLocaleDateString('es-PE', {month:'long', year:'numeric'})}, el último mes con datos.`);
+    }
+  }
+  setRange(from, to, p);
+}
+document.querySelectorAll('#presets .btn').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.p)));
+document.getElementById('dFrom').addEventListener('change', e => setRange(e.target.value, state.to));
+document.getElementById('dTo').addEventListener('change', e => setRange(state.from, e.target.value));
 document.getElementById('userSel').addEventListener('change', e => { state.user = e.target.value; render(); });
 document.getElementById('resetBtn').addEventListener('click', () => {
-  Object.values(state.off).forEach(s => s.clear()); state.from = state.to = state.user = '';
-  document.getElementById('dFrom').value = document.getElementById('dTo').value = ''; saveHidden(); render();
+  Object.values(state.off).forEach(s => s.clear()); state.user = '';
+  saveHidden(); setRange('', '', 'todo');
 });
 function bindSeg(id, key){
   document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {

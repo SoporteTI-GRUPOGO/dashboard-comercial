@@ -1,0 +1,67 @@
+# Cada 30 minutos (de 7:00 a 21:30, hora de Lima) entra a Sperant con el usuario del reporte, exporta el
+# Excel Estándar (los mismos pasos del manual) y publica el dashboard en GitHub Pages con los datos
+# CIFRADOS y SIN nombres ni celulares. Los datos no se guardan en el historial del repositorio.
+#
+# Secretos necesarios (Settings > Secrets and variables > Actions):
+#   SPERANT_USUARIO, SPERANT_CONTRASENA  usuario de Sperant dedicado al reporte
+#   DASHBOARD_CLAVE                      clave con la que el equipo abre el dashboard (mín. 12 caracteres)
+name: Actualizar datos de Sperant
+
+on:
+  schedule:
+    - cron: '*/30 0-2,12-23 * * *'   # UTC = 7:00-21:30 en Lima
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: actualizar-datos
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      TZ: America/Lima
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: sincronizador/requirements-nube.txt
+
+      - name: Instalar dependencias
+        run: |
+          pip install -r sincronizador/requirements-nube.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Exportar de Sperant (cifrado, sin nombres ni celulares)
+        env:
+          SPERANT_USUARIO: ${{ secrets.SPERANT_USUARIO }}
+          SPERANT_CONTRASENA: ${{ secrets.SPERANT_CONTRASENA }}
+          DASHBOARD_CLAVE: ${{ secrets.DASHBOARD_CLAVE }}
+        run: python sincronizador/sperant_web.py --nube --salida _site/datos/leads.enc.json
+
+      - name: Armar el sitio
+        run: |
+          cp index.html dashboard.html _site/
+          touch _site/.nojekyll
+          ls -la _site _site/datos
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

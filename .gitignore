@@ -1,0 +1,6 @@
+_site/
+__pycache__/
+sincronizador/datos/
+sincronizador/logs/
+sincronizador/config.ini
+*.xlsx
