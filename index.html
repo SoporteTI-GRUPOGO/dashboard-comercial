@@ -26,6 +26,11 @@ h1,h2,h3{font-family:"Mulish",sans-serif;font-weight:800}
 header{background:var(--rojo);color:#fff;position:sticky;top:0;z-index:5}
 .hwrap{max-width:1500px;margin:0 auto;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;padding:14px 24px 10px}
 .brand{display:flex;align-items:center;gap:20px}
+.upd{display:flex;flex-direction:column;align-items:center;text-align:center;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.55);border-radius:10px;padding:5px 16px;color:#fff;line-height:1.25;margin-left:auto}
+.upd-l{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;opacity:.9}
+.upd b{font-size:17px;font-weight:900;white-space:nowrap}
+.upd small{font-size:11.5px;font-weight:700;opacity:.92}
+.upd.viejo{background:#fff;color:var(--rojo);border-color:#fff}
 .brand svg{height:46px;width:auto;display:block}
 .brand .sep{width:1px;height:38px;background:rgba(255,255,255,.45)}
 .brand h1{font-size:17px;margin:0;letter-spacing:.02em}
@@ -200,6 +205,9 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:700
         <h1>Reporte Comercial de Leads</h1>
         <div class="file" id="fileName">Sin archivo cargado</div>
       </div>
+    </div>
+    <div class="upd hidden" id="lastUpd" title="Hora en que se trajeron los datos de Sperant por última vez">
+      <span class="upd-l">Última actualización</span><b id="lastUpdHora">—</b><small id="lastUpdHace"></small>
     </div>
     <div class="frow noprint">
       <button class="btn" id="printBtn" disabled>Imprimir / PDF</button>
@@ -459,6 +467,7 @@ function readFile(file){
     }
     if (!aoa) aoa = XLSX.utils.sheet_to_json(ws, {header:1, defval:null, raw:true});
     live.manual = true;  // un Excel importado a mano reemplaza a los datos automáticos hasta recargar la página
+    document.getElementById('lastUpd').classList.add('hidden');
     loadTable(aoa, file.name, `${file.name} · ${fmt(Math.max(0, aoa.length - 1))} registros`);
   };
   r.readAsArrayBuffer(file);
@@ -540,8 +549,9 @@ async function loadLive(){
     const keep = live.stamp !== null;
     live.stamp = d.generado;
     const ageH = d.ultima_sync ? (Date.now() - new Date(d.ultima_sync)) / 36e5 : Infinity;
-    const label = `Sperant en línea · ${fmt(d.rows.length)} leads · actualizado ${fmtStamp(d.ultima_sync)}`;
+    const label = `Sperant en línea · ${fmt(d.rows.length)} leads`;
     loadTable([d.headers, ...d.rows], `Sperant · ${fmtStamp(d.ultima_sync)}`, label, keep);
+    live.sync = d.ultima_sync; pintarHora();
     const fn = document.getElementById('fileName');
     if (ageH > 2) fn.innerHTML += ` · <b style="color:#fff;text-decoration:underline">Sin actualizar hace ${Math.floor(ageH)} h: revisa el robot de actualización</b>`;
     if (cifrado) fn.innerHTML += ' · <a href="#" id="olvidarClave" style="color:#fff">olvidar clave</a>';
@@ -550,6 +560,20 @@ async function loadLive(){
     if (d.avisos && d.avisos.length) fn.title = d.avisos.join('\n');
   } catch(e) { console.warn('No se pudieron leer los datos automáticos', e); }
 }
+// Hora de la última actualización, arriba del dashboard (se recalcula cada minuto)
+function pintarHora(){
+  const box = document.getElementById('lastUpd');
+  if (live.manual || !live.sync) return box.classList.add('hidden');
+  const t = new Date(live.sync), min = Math.max(0, Math.round((Date.now() - t) / 6e4));
+  const hoy = new Date().toDateString() === t.toDateString();
+  document.getElementById('lastUpdHora').textContent = (hoy ? 'Hoy' : t.toLocaleDateString('es-PE', {day:'2-digit', month:'2-digit'})) + ', ' +
+    t.toLocaleTimeString('es-PE', {hour:'numeric', minute:'2-digit'});
+  document.getElementById('lastUpdHace').textContent = min < 1 ? 'hace un momento' : min < 60 ? `hace ${min} min` :
+    min < 1440 ? `hace ${Math.floor(min / 60)} h ${min % 60 ? (min % 60) + ' min' : ''}`.trim() : `hace ${Math.floor(min / 1440)} días`;
+  box.classList.toggle('viejo', min > 120);
+  box.classList.remove('hidden');
+}
+setInterval(pintarHora, 60 * 1000);
 loadLive();
 live.timer = setInterval(loadLive, 5 * 60 * 1000);
 
