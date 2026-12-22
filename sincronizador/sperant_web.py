@@ -287,10 +287,10 @@ def convertir(ruta, extra=None, salida=None, clave=None):
     if hi is None:
         raise RuntimeError(f'{Path(ruta).name} no parece un export de leads de Sperant')
     H = [norm(h) for h in filas[hi]]
-    columnas = [c for c in COLUMNAS if not (clave and c in PRIVADAS)]
+    columnas = [c for c in COLUMNAS + ['F. Creación'] if not (clave and c in PRIVADAS)]
     idx = {c: (H.index(norm(c)) if norm(c) in H else None) for c in columnas}
     tel2 = H.index('telefono principal') if 'telefono principal' in H else None
-    fechas = {'F. Asignación', 'F. Primera Interacción Manual'}
+    fechas = {'F. Asignación', 'F. Primera Interacción Manual', 'F. Creación'}
     filas_out = []
     for r in filas[hi + 1:]:
         if not any(c not in (None, '') for c in r):

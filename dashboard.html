@@ -72,6 +72,7 @@ header .btn.primary:hover{background:var(--rojo-suave);color:var(--rojo)}
 .filters{display:grid;gap:14px}
 .frow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .flabel{font-weight:800;min-width:130px}
+select#dateBy{font:inherit;font-weight:800;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--panel);cursor:pointer}
 .chip{border:1px solid var(--line);background:#F7F7F8;color:var(--gris-claro);border-radius:999px;padding:4px 12px;cursor:pointer;font-size:13px;font-weight:600;text-decoration:line-through;user-select:none}
 .chip.on{background:var(--rojo-suave);border-color:var(--rojo);color:var(--ink);text-decoration:none}
 .chip small{opacity:.65;margin-left:5px}
@@ -209,7 +210,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:700
         <button class="btn small" id="resetBtn">Limpiar filtros</button>
       </div>
       <div class="filters" id="filtersPanel">
-        <div class="frow"><span class="flabel">Fecha de asignación</span>
+        <div class="frow"><select id="dateBy" class="flabel" title="Fecha que usa el filtro"><option value="fasig">Fecha de asignación</option><option value="fcrea">Fecha de creación</option></select>
           <span class="frow" id="presets">
             <button class="btn small" data-p="hoy">Hoy</button><button class="btn small" data-p="7d">Últimos 7 días</button><button class="btn small" data-p="mes">Este mes</button><button class="btn small" data-p="mesAnt">Mes anterior</button><button class="btn small" data-p="3m">Últimos 3 meses</button><button class="btn small" data-p="anio">Este año</button><button class="btn small" data-p="todo">Todo</button>
           </span>
@@ -337,6 +338,7 @@ const FIELDS = {
   medioActual:{label:'Medio Actual',                keys:['medio actual'], opt:true},
   segmento: {label:'Segmento Actual',               keys:['segmento actual']},
   fasig:    {label:'F. Asignación',                 keys:['f. asignacion','fecha asignacion','fecha de asignacion']},
+  fcrea:    {label:'F. Creación',                   keys:['f. creacion','fecha creacion','fecha de creacion'], opt:true},
   fpi:      {label:'F. Primera Interacción Manual', keys:['f. primera interaccion manual','fecha primera interaccion manual','primera interaccion manual']},
   razon:    {label:'Razón de desistimiento',        keys:['razon de desistimiento','motivo de desistimiento','razon desistimiento'], opt:true},
   nombres:  {label:'Nombres',                       keys:['nombres','nombre'], opt:true},
@@ -364,7 +366,10 @@ const LS_KEY = 'gohouse.reporteLeads.ocultos';
 const PEND_LIMIT = 300;
 
 let headers = [], raw = [], rows = [], map = {};
-let state = {off:Object.fromEntries(CHIP_FILTERS.map(f => [f.k, new Set()])), from:'', to:'', user:'', qualDim:'canal', motDim:'usuario'};
+let state = {off:Object.fromEntries(CHIP_FILTERS.map(f => [f.k, new Set()])), from:'', to:'', user:'', qualDim:'canal', motDim:'usuario',
+  dateBy: localStorage.getItem('gohouse_fecha_filtro') === 'fcrea' ? 'fcrea' : 'fasig'};
+// Fecha que usa el filtro de rango: asignación (por defecto) o creación del lead
+const fd = r => r[state.dateBy];
 let charts = {}, lastSummary = null;
 
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
@@ -561,7 +566,7 @@ function prepare(keep){
   const g = (r,k) => map[k] >= 0 ? r[map[k]] : null;
   const txt = v => { const s = String(v ?? '').trim(); return s === '-' ? '' : s; };
   rows = raw.map(r => {
-    const fasig = toDate(g(r,'fasig')), fpi = toDate(g(r,'fpi'));
+    const fasig = toDate(g(r,'fasig')), fpi = toDate(g(r,'fpi')), fcrea = toDate(g(r,'fcrea'));
     const horas = fasig && fpi ? (fpi - fasig) / 36e5 : null;
     const segmento = val(g(r,'segmento')), stage = stageOf(segmento);
     let razon = val(g(r,'razon'));
@@ -569,10 +574,15 @@ function prepare(keep){
     return { usuario: val(g(r,'usuario')), canal: val(g(r,'canal')), proyecto: val(g(r,'proyecto')), segmento, stage,
       medioOrigen: val(g(r,'medioOrigen')), canalActual: val(g(r,'canalActual')), medioActual: val(g(r,'medioActual')),
       segGrupo: stage === 'noef' ? 'No efectivos' : segKey(segmento) === 'cita agendada' ? 'Citas no efectivas' : segmento,
-      fasig, fpi, horas: horas != null && horas >= 0 ? horas : null, reasignado: horas != null && horas < 0,
+      fasig, fcrea, fpi, horas: horas != null && horas >= 0 ? horas : null, reasignado: horas != null && horas < 0,
       razon, nombre: [txt(g(r,'nombres')), txt(g(r,'apellidos'))].filter(Boolean).join(' '), celular: txt(g(r,'celular')) };
   });
-  const dates = rows.map(r => r.fasig).filter(Boolean).sort((a,b)=>a-b);
+  // Sin columna F. Creación (p. ej. un Excel antiguo) solo se puede filtrar por asignación
+  const dSel = document.getElementById('dateBy');
+  dSel.querySelector('[value=fcrea]').disabled = map.fcrea < 0;
+  if (map.fcrea < 0) state.dateBy = 'fasig';
+  dSel.value = state.dateBy;
+  const dates = rows.map(fd).filter(Boolean).sort((a,b)=>a-b);
   const dF = document.getElementById('dFrom'), dT = document.getElementById('dTo');
   if (dates.length) { dF.min = dT.min = ymd(dates[0]); dF.max = dT.max = ymd(dates[dates.length-1]); }
   if (!keep) { state.user = ''; state.off.usuario.clear(); }
@@ -629,8 +639,8 @@ function setRange(from, to, preset, note){
 // initial=true: si el mes actual no tiene leads (p. ej. un Excel antiguo), abre en el mes del último lead asignado
 function applyPreset(p, initial){
   const [from, to] = presetRange(p);
-  if (initial && from && !rows.some(r => r.fasig && ymd(r.fasig) >= from && ymd(r.fasig) <= to)) {
-    const last = rows.reduce((a, r) => r.fasig && r.fasig > a ? r.fasig : a, null);
+  if (initial && from && !rows.some(r => fd(r) && ymd(fd(r)) >= from && ymd(fd(r)) <= to)) {
+    const last = rows.reduce((a, r) => fd(r) && fd(r) > a ? fd(r) : a, null);
     if (last) {
       const f = ymd(new Date(last.getFullYear(), last.getMonth(), 1)), t = ymd(new Date(last.getFullYear(), last.getMonth() + 1, 0));
       return setRange(f, t, '', `Este mes aún no tiene leads: se muestra ${last.toLocaleDateString('es-PE', {month:'long', year:'numeric'})}, el último mes con datos.`);
@@ -642,6 +652,12 @@ document.querySelectorAll('#presets .btn').forEach(b => b.addEventListener('clic
 document.getElementById('dFrom').addEventListener('change', e => setRange(e.target.value, state.to));
 document.getElementById('dTo').addEventListener('change', e => setRange(state.from, e.target.value));
 document.getElementById('userSel').addEventListener('change', e => { state.user = e.target.value; render(); });
+document.getElementById('dateBy').addEventListener('change', e => {
+  state.dateBy = e.target.value; localStorage.setItem('gohouse_fecha_filtro', state.dateBy);
+  const dates = rows.map(fd).filter(Boolean).sort((a,b)=>a-b), dF = document.getElementById('dFrom'), dT = document.getElementById('dTo');
+  if (dates.length) { dF.min = dT.min = ymd(dates[0]); dF.max = dT.max = ymd(dates[dates.length-1]); }
+  render();
+});
 document.getElementById('resetBtn').addEventListener('click', () => {
   Object.values(state.off).forEach(s => s.clear()); state.user = '';
   saveHidden(); setRange('', '', 'todo');
@@ -656,15 +672,15 @@ bindSeg('qualDim','qualDim'); bindSeg('motDim','motDim');
 function filtered(ignoreUser, ignoreKey){
   const chips = activeChipFilters().filter(f => f.k !== ignoreKey && state.off[f.k].size);
   return rows.filter(r => chips.every(f => !state.off[f.k].has(r[f.k]))
-    && (!state.from || (r.fasig && ymd(r.fasig) >= state.from))
-    && (!state.to || (r.fasig && ymd(r.fasig) <= state.to))
+    && (!state.from || (fd(r) && ymd(fd(r)) >= state.from))
+    && (!state.to || (fd(r) && ymd(fd(r)) <= state.to))
     && (ignoreUser || !state.user || r.usuario === state.user));
 }
 
 function describeFilters(){
   const p = [];
   activeChipFilters().forEach(f => { if (state.off[f.k].size) p.push(`${f.label} ${f.k === 'usuario' ? 'desmarcado' : 'oculto'}: ${[...state.off[f.k]].join(', ')}`); });
-  if (state.from || state.to) p.push(`Asignación: ${state.from || 'inicio'} a ${state.to || 'hoy'}`);
+  if (state.from || state.to) p.push(`${state.dateBy === 'fcrea' ? 'Creación' : 'Asignación'}: ${state.from || 'inicio'} a ${state.to || 'hoy'}`);
   if (state.user) p.push(`Usuario: ${state.user}`);
   return p.join(' · ');
 }
