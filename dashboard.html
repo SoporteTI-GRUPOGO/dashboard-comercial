@@ -76,6 +76,33 @@ select#dateBy{font:inherit;font-weight:800;color:var(--ink);border:1px solid var
 .chip{border:1px solid var(--line);background:#F7F7F8;color:var(--gris-claro);border-radius:999px;padding:4px 12px;cursor:pointer;font-size:13px;font-weight:600;text-decoration:line-through;user-select:none}
 .chip.on{background:var(--rojo-suave);border-color:var(--rojo);color:var(--ink);text-decoration:none}
 .chip small{opacity:.65;margin-left:5px}
+/* Filtros desplegables */
+.dd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.dd{position:relative}
+.dd-btn{width:100%;display:flex;align-items:center;gap:8px;text-align:left;appearance:none;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:7px 12px;cursor:pointer;font:inherit;color:var(--ink)}
+.dd-btn:hover{border-color:var(--gris)}
+.dd-txt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.dd-l{font-size:11px;font-weight:800;color:var(--gris);text-transform:uppercase;letter-spacing:.05em}
+.dd-v{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dd-btn::after{content:"";width:7px;height:7px;border-right:2px solid var(--gris);border-bottom:2px solid var(--gris);transform:rotate(45deg) translateY(-3px);flex:none;transition:transform .15s}
+.dd.open .dd-btn::after{transform:rotate(-135deg) translateY(-1px)}
+.dd.act .dd-btn{border-color:var(--rojo);background:var(--rojo-suave)}
+.dd.act .dd-l{color:var(--rojo)}
+.dd.open .dd-btn{border-color:var(--rojo);box-shadow:0 0 0 3px rgba(237,25,68,.12)}
+.dd-panel{display:none;position:absolute;z-index:30;top:calc(100% + 6px);left:0;min-width:100%;width:max-content;max-width:340px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.14);padding:10px}
+.dd.open .dd-panel{display:block}
+.dd-q{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;font-size:13px;margin-bottom:8px}
+.dd-q:focus{outline:none;border-color:var(--rojo)}
+.dd-acts{display:flex;gap:6px;margin-bottom:6px}
+.dd-acts .btn{flex:1}
+.dd-list{max-height:280px;overflow:auto;margin:0 -4px}
+.dd-it{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:13.5px;font-weight:600}
+.dd-it:hover{background:#F4F4F5}
+.dd-it input{accent-color:var(--rojo);width:15px;height:15px;margin:0;cursor:pointer;flex:none}
+.dd-it span{flex:1}
+.dd-it small{color:var(--gris);font-weight:700}
+.dd-it.zero{color:var(--gris-claro)}
+.dd-none{color:var(--muted);font-size:13px;padding:8px}
 .ck{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 10px 4px 7px;cursor:pointer;font-size:13px;font-weight:700;user-select:none;background:#F7F7F8;color:var(--gris)}
 .ck input{accent-color:var(--rojo);width:15px;height:15px;margin:0;cursor:pointer}
 .ck.on{background:var(--panel);border-color:var(--rojo);color:var(--ink)}
@@ -206,7 +233,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:700
   <div id="dash" class="hidden">
     <section class="panel" id="s-filtros">
       <div class="panel-head">
-        <div><div class="eyebrow"><span>00</span>Filtros</div><p class="sub">Haz clic en un valor para ocultarlo/mostrarlo. Los filtros se combinan entre sí y lo que ocultes se recuerda para la próxima vez.</p></div>
+        <div><div class="eyebrow"><span>00</span>Filtros</div><p class="sub">Abre un filtro y marca o desmarca valores (puedes buscar). Los filtros se combinan entre sí y lo que ocultes se recuerda para la próxima vez.</p></div>
         <button class="btn small" id="resetBtn">Limpiar filtros</button>
       </div>
       <div class="filters" id="filtersPanel">
@@ -596,33 +623,65 @@ function prepare(keep){
 function countBy(list, key){ const m = new Map(); list.forEach(r => m.set(r[key], (m.get(r[key])||0)+1)); return [...m.entries()].sort((a,b)=>b[1]-a[1]); }
 function groupBy(list, key){ const m = new Map(); list.forEach(r => { if (!m.has(r[key])) m.set(r[key], []); m.get(r[key]).push(r); }); return [...m.entries()].sort((a,b)=>b[1].length-a[1].length); }
 
-// Cada fila de chips muestra cuántos leads quedan con los demás filtros aplicados
+// Filtros desplegables: cada opción muestra cuántos leads quedan con los demás filtros aplicados
+let ddOpen = null;  // filtro abierto (se conserva al redibujar)
+function ddResumen(k, valores){
+  const off = state.off[k], total = valores.length, marcados = valores.filter(v => !off.has(v));
+  if (!off.size || marcados.length === total) return 'Todos';
+  if (!marcados.length) return 'Ninguno';
+  if (marcados.length === 1) return marcados[0];
+  return `${fmt(marcados.length)} de ${fmt(total)}`;
+}
 function buildChipFilters(){
   const el = document.getElementById('chipFilters');
+  const prev = ddOpen && el.querySelector(`.dd[data-k="${ddOpen}"]`);
+  const q = prev ? prev.querySelector('.dd-q').value : '', top = prev ? prev.querySelector('.dd-list').scrollTop : 0;
+  el.classList.add('dd-grid'); el.classList.remove('filters');
   el.innerHTML = activeChipFilters().map(f => {
     const base = filtered(true, f.k), counts = new Map(countBy(base, f.k));
-    const isCk = f.k === 'usuario';
-    const chips = countBy(rows, f.k).map(([v]) => {
-      const off = state.off[f.k].has(v), n = fmt(counts.get(v)||0);
-      return isCk
-        ? `<label class="ck ${off?'':'on'}"><input type="checkbox" data-k="${f.k}" data-v="${esc(v)}" ${off?'':'checked'}>${esc(v)}<small>${n}</small></label>`
-        : `<span class="chip ${off?'':'on'}" data-k="${f.k}" data-v="${esc(v)}">${esc(v)}<small>${n}</small></span>`;
+    const valores = countBy(rows, f.k).map(([v]) => v);
+    const items = valores.map(v => {
+      const n = counts.get(v) || 0, on = !state.off[f.k].has(v);
+      return `<label class="dd-it ${n ? '' : 'zero'}" data-txt="${esc(norm(v))}"><input type="checkbox" data-k="${f.k}" data-v="${esc(v)}" ${on ? 'checked' : ''}><span>${esc(v)}</span><small>${fmt(n)}</small></label>`;
     }).join('');
-    const sel = isCk ? `<span class="note">${fmt(countBy(rows, f.k).length - state.off[f.k].size)} de ${fmt(countBy(rows, f.k).length)} marcados</span>` : '';
-    return `<div class="frow"><span class="flabel">${f.label}</span>
-      <button class="btn small" data-all="${f.k}">${isCk ? 'Marcar todos' : 'Todos'}</button><button class="btn small" data-none="${f.k}">${isCk ? 'Desmarcar todos' : 'Ninguno'}</button>${sel}
-      <span class="frow">${chips}</span></div>`;
+    const act = state.off[f.k].size && valores.some(v => state.off[f.k].has(v));
+    return `<div class="dd ${act ? 'act' : ''} ${ddOpen === f.k ? 'open' : ''}" data-k="${f.k}">
+      <button type="button" class="dd-btn" aria-haspopup="true" aria-expanded="${ddOpen === f.k}"><span class="dd-txt"><span class="dd-l">${f.label}</span><span class="dd-v">${esc(ddResumen(f.k, valores))}</span></span></button>
+      <div class="dd-panel">
+        <input class="dd-q" type="search" placeholder="Buscar…" autocomplete="off">
+        <div class="dd-acts"><button type="button" class="btn small" data-all="${f.k}">Todos</button><button type="button" class="btn small" data-none="${f.k}">Ninguno</button></div>
+        <div class="dd-list">${items}<div class="dd-none hidden">Sin coincidencias</div></div>
+      </div></div>`;
   }).join('');
-  el.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
-    const set = state.off[c.dataset.k], v = c.dataset.v; set.has(v) ? set.delete(v) : set.add(v); saveHidden(); render();
+  const buscar = (dd, texto) => {
+    const t = norm(texto); let vis = 0;
+    dd.querySelectorAll('.dd-it').forEach(it => { const ok = !t || it.dataset.txt.includes(t); it.classList.toggle('hidden', !ok); vis += ok; });
+    dd.querySelector('.dd-none').classList.toggle('hidden', vis > 0);
+  };
+  el.querySelectorAll('.dd').forEach(dd => {
+    const k = dd.dataset.k, inp = dd.querySelector('.dd-q');
+    dd.querySelector('.dd-btn').addEventListener('click', () => {
+      ddOpen = ddOpen === k ? null : k;
+      el.querySelectorAll('.dd').forEach(x => { x.classList.toggle('open', x.dataset.k === ddOpen); x.querySelector('.dd-btn').setAttribute('aria-expanded', x.dataset.k === ddOpen); });
+      if (ddOpen === k) inp.focus();
+    });
+    inp.addEventListener('input', () => buscar(dd, inp.value));
+    if (ddOpen === k) { inp.value = q; buscar(dd, q); dd.querySelector('.dd-list').scrollTop = top; }
+  });
+  el.querySelectorAll('.dd-it input').forEach(c => c.addEventListener('change', () => {
+    const set = state.off[c.dataset.k]; c.checked ? set.delete(c.dataset.v) : set.add(c.dataset.v); saveHidden(); render();
   }));
-  el.querySelectorAll('.ck input').forEach(c => c.addEventListener('change', () => {
-    const set = state.off[c.dataset.k]; c.checked ? set.delete(c.dataset.v) : set.add(c.dataset.v); render();
-  }));
-  el.querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => { state.off[b.dataset.all].clear(); saveHidden(); render(); }));
-  el.querySelectorAll('[data-none]').forEach(b => b.addEventListener('click', () => {
-    const k = b.dataset.none; rows.forEach(r => state.off[k].add(r[k])); saveHidden(); render(); }));
+  // Todos / Ninguno actúan sobre lo que muestra la búsqueda
+  const visibles = k => [...el.querySelectorAll(`.dd[data-k="${k}"] .dd-it:not(.hidden) input`)].map(c => c.dataset.v);
+  el.querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => { visibles(b.dataset.all).forEach(v => state.off[b.dataset.all].delete(v)); saveHidden(); render(); }));
+  el.querySelectorAll('[data-none]').forEach(b => b.addEventListener('click', () => { visibles(b.dataset.none).forEach(v => state.off[b.dataset.none].add(v)); saveHidden(); render(); }));
 }
+document.addEventListener('click', e => {
+  if (ddOpen && !e.target.closest('.dd')) { ddOpen = null; document.querySelectorAll('.dd.open').forEach(x => x.classList.remove('open')); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && ddOpen) { ddOpen = null; document.querySelectorAll('.dd.open').forEach(x => x.classList.remove('open')); }
+});
 // ---------- Rango de fechas: atajos ----------
 function presetRange(p){
   const t = new Date(), y = t.getFullYear(), m = t.getMonth(), d = (yy, mm, dd) => ymd(new Date(yy, mm, dd)), hoy = ymd(t);
