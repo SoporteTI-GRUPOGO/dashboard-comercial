@@ -2,7 +2,7 @@
 
 https://soporteti-grupogo.github.io/dashboard-comercial/
 
-El dashboard se actualiza solo cada 30 minutos (de 7:00 a 21:30, hora de Lima). Un robot en GitHub Actions entra a Sperant, hace los pasos del manual (Leads › Leads, F. Creación, Incluir leads desestimados, Exportar › Excel Estándar) y publica los datos.
+El dashboard se actualiza solo cada 30 minutos, las 24 horas. Un robot en GitHub Actions entra a Sperant, hace los pasos del manual (Leads › Leads, F. Creación, Incluir leads desestimados, Exportar › Excel Estándar) y publica los datos.
 
 ## Cómo se protegen los datos
 

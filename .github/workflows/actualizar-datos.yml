@@ -1,4 +1,4 @@
-# Cada 30 minutos (de 7:00 a 21:30, hora de Lima) entra a Sperant con el usuario del reporte, exporta el
+# Cada 30 minutos, las 24 horas, entra a Sperant con el usuario del reporte, exporta el
 # Excel Estándar (los mismos pasos del manual) y publica el dashboard en GitHub Pages con los datos
 # CIFRADOS y SIN nombres ni celulares. Los datos no se guardan en el historial del repositorio.
 #
@@ -9,7 +9,7 @@ name: Actualizar datos de Sperant
 
 on:
   schedule:
-    - cron: '*/30 0-2,12-23 * * *'   # UTC = 7:00-21:30 en Lima
+    - cron: '*/30 * * * *'   # cada 30 min, todo el día
   workflow_dispatch:
   push:
     branches: [main]
