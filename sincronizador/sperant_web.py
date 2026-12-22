@@ -110,13 +110,13 @@ def entrar(page, op):
         return
     if not (op['usuario'] and op['clave']):
         raise SesionVencida('La sesión de Sperant venció. Ejecuta en esta PC:  python sperant_web.py --iniciar-sesion')
-    log.info('Sesión vencida: entrando con el usuario de config.ini')
+    log.info('Entrando a Sperant con el usuario configurado')
     page.fill('#session_login', op['usuario'])
     page.fill('#session_password', op['clave'])
     page.click('input[type=submit], button[type=submit]')
     page.wait_for_load_state('networkidle', timeout=60_000)
     if en_login(page):
-        raise SesionVencida('Sperant rechazó el usuario o la contraseña de config.ini')
+        raise SesionVencida('Sperant rechazó el usuario o la contraseña configurados')
 
 
 def guardar_cookies(ctx):
